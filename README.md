@@ -24,7 +24,6 @@ Built for the **Razorpay AI Buildathon 2026 — Track 03: AI Revenue Recovery**.
 - [Environment Variables](#environment-variables)
 - [Local Setup](#local-setup)
 - [Production Deployment](#production-deployment)
-- [Demo / Jury Walkthrough (5 Minutes)](#demo--jury-walkthrough-5-minutes)
 - [API / Routes](#api--routes)
 - [Testing](#testing)
 - [Security](#security)
@@ -191,18 +190,6 @@ Open [http://localhost:3000](http://localhost:3000). No database migration step 
 5. Point your Razorpay webhook at `https://<your-domain>/api/webhooks`.
 
 Production requires PostgreSQL and Gemini — there is no supported production configuration that depends on local Ollama or a local SQLite file.
-
-## Demo / Jury Walkthrough (5 Minutes)
-
-1. Open the **dashboard** — note revenue at risk and the "Autonomous Agent" panel.
-2. Click **Run Revenue Recovery Demo** and watch the metrics populate.
-3. Point out **Revenue Recovery Rate** vs. **Case Recovery Rate**, and the strategy-effectiveness table.
-4. Open one **recovered case** — walk through the agent decision timeline: detection → analysis → risk → memory → decision → policy → action → outcome.
-5. Highlight one step tagged **AI-assisted** and read its (Gemini-generated) reasoning aloud.
-6. Show a case where **policy blocked** an action (retry cooldown, fatigue cap, or an amount above the approval threshold requiring escalation) — the agent recommended, policy said no, nothing executed.
-7. Open a **repeat customer**'s second case and show the "previous recovery outcome influenced this decision" callout with real before/after probabilities.
-8. Go to **/simulator**, trigger a scenario, and show it land on the dashboard/cases list immediately.
-9. *(Optional)* Go to **/analyze**, download the sample CSV, upload it back, and run it — showing the identical agent processing an externally-sourced dataset.
 
 ## API / Routes
 
