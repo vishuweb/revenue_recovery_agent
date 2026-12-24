@@ -158,12 +158,31 @@ export class RazorpayProvider extends PaymentProvider {
       }
     );
 
+    // Razorpay cannot charge the customer again without them, so a "retry" is a
+    // new payment link. No money has moved yet: only a verified payment event
+    // may settle the case.
     return {
       success: true,
-      providerPaymentId: linkResult.linkId,
+      awaitingPayment: true,
+      linkId: linkResult.linkId,
       url: linkResult.url,
       action: 'payment_link_created'
     };
+  }
+
+  /**
+   * Fetch an order, to check what a checkout payment was really for.
+   * @param {string} orderId
+   */
+  async getOrder(orderId) {
+    const response = await fetch(`${this.baseUrl}/orders/${encodeURIComponent(orderId)}`, {
+      headers: { 'Authorization': this.getAuthHeader() }
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(`Razorpay Order Lookup Error: ${data?.error?.description || 'Order lookup failed'}`);
+    }
+    return { id: data.id, amount: data.amount, currency: data.currency, notes: data.notes || {} };
   }
 
   /**

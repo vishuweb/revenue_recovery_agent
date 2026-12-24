@@ -23,7 +23,7 @@ function CustomPillTooltip({ active, payload, label, isCurrency = true }) {
     const item = payload[0];
     const val = item?.value;
     const formatted = isCurrency
-      ? `₹${Number(val).toLocaleString('en-IN')}`
+      ? `₹${(Number(val) / 100).toLocaleString('en-IN')}`
       : val;
 
     return (
@@ -86,7 +86,7 @@ function DetailedTooltip({ active, payload, label, isCurrency = true }) {
             />
             <span style={{ color: '#8e9ba9' }}>{item.name}:</span>
             <span className="font-mono" style={{ fontWeight: 700, color: '#ffffff' }}>
-              {isCurrency ? `₹${Number(item.value).toLocaleString('en-IN')}` : item.value}
+              {isCurrency ? `₹${(Number(item.value) / 100).toLocaleString('en-IN')}` : item.value}
             </span>
           </div>
         ))}
@@ -107,7 +107,7 @@ export function RevenueChart({ data }) {
 
   return (
     <ResponsiveContainer width="100%" height="100%">
-      <AreaChart data={data} margin={{ top: 18, right: 12, left: -16, bottom: 0 }}>
+      <AreaChart data={data} margin={{ top: 18, right: 12, left: 0, bottom: 0 }}>
         <defs>
           {/* Glowing teal gradient matching the reference image */}
           <linearGradient id="tealAreaGradient" x1="0" y1="0" x2="0" y2="1">
@@ -145,7 +145,7 @@ export function RevenueChart({ data }) {
           fontSize={11}
           tickLine={false}
           axisLine={false}
-          tickFormatter={(val) => `₹${(val / 1000).toFixed(0)}k`}
+          tickFormatter={(paise) => `₹${(paise / 100000).toFixed(0)}k`}
         />
 
         <Tooltip content={<CustomPillTooltip />} cursor={{ stroke: '#3B3E47', strokeDasharray: '4 4' }} />
@@ -213,7 +213,7 @@ export function FailureReasonsChart({ data }) {
           type="number"
           stroke="#8e9ba9"
           fontSize={11}
-          tickFormatter={(v) => `₹${(v / 1000).toFixed(0)}k`}
+          tickFormatter={(v) => `₹${(v / 100000).toFixed(0)}k`}
         />
         <YAxis
           dataKey="reason"

@@ -92,7 +92,7 @@ export async function POST(request) {
     }
 
     if (command === 'bulk_scenarios') {
-      const count = params?.count || 5
+      const count = Math.min(Math.max(Math.trunc(Number(params?.count)) || 5, 1), 100)
       const cases = []
       for (let i = 0; i < count; i++) {
         const c = await triggerScenario('random')

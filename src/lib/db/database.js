@@ -112,6 +112,10 @@ export function getDb() {
     // Apply schema and migrations
     applySchemaAndMigrations(rawDb);
 
+    // The app shares one SQLite connection, which can only hold one open
+    // transaction. Each transaction therefore waits for the previous one.
+    let lastTransaction = Promise.resolve();
+
     const sqliteAdapter = {
       isPostgres: false,
       isNoOp: false,
@@ -139,7 +143,7 @@ export function getDb() {
         return rawDb.pragma(str);
       },
       transaction(fn) {
-        return async (...args) => {
+        const runTransaction = async (...args) => {
           rawDb.exec('BEGIN');
           try {
             const res = await fn(sqliteAdapter, ...args);
@@ -153,6 +157,11 @@ export function getDb() {
             }
             throw err;
           }
+        };
+        return (...args) => {
+          const result = lastTransaction.then(() => runTransaction(...args));
+          lastTransaction = result.catch(() => {});
+          return result;
         };
       },
       rawDb

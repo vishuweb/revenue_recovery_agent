@@ -29,8 +29,9 @@ export async function retryPayment(paymentId, amount, customerId, caseData = nul
     return toolResult({
       success: Boolean(result.success),
       action: 'retry',
-      externalReference: result.providerPaymentId || null,
-      message: result.success ? 'Payment retry succeeded' : `Payment retry failed: ${result.failureReason || 'unknown'}`,
+      externalReference: result.providerPaymentId || result.linkId || null,
+      message: result.awaitingPayment ? 'Payment link created; waiting for the customer to pay'
+        : result.success ? 'Payment retry succeeded' : `Payment retry failed: ${result.failureReason || 'unknown'}`,
       error: result.success ? null : (result.failureReason || 'retry_failed'),
     });
   } catch (err) {
@@ -135,10 +136,10 @@ export async function executeActionTool(actionId) {
   // the real outcome, so its absence must not be treated as failure.
   const success = result.status === 'completed' && result.result?.success !== false;
 
-  return toolResult({
+  const outcome = toolResult({
     success,
     action: result.result?.action || null,
-    externalReference: result.result?.providerPaymentId || result.result?.url || null,
+    externalReference: result.result?.providerPaymentId || result.result?.linkId || result.result?.url || null,
     message: result.result?.msg || result.reason || (success ? 'Action completed' : `Action ${result.status}`),
     // `error` doubles as a machine-readable non-success status code
     // (e.g. 'pending_approval', 'dead_letter', 'skipped', a retry decline
@@ -150,4 +151,5 @@ export async function executeActionTool(actionId) {
       : result.status
     ),
   });
+  return { ...outcome, awaitingPayment: Boolean(result.result?.awaitingPayment) };
 }

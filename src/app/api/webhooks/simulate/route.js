@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server.js';
 import { getDb, auditLog } from '../../../../lib/db/database.js';
-import { processFailedPayment, processRecoveryOutcome } from '../../../../lib/engine/orchestrator.js';
+import { processFailedPayment } from '../../../../lib/engine/orchestrator.js';
+import { settleCaseFromPayment } from '../../../../lib/engine/settlement.js';
 import { v4 as uuidv4 } from 'uuid';
 
 export async function POST(request) {
@@ -196,8 +197,7 @@ export async function POST(request) {
       }
 
       for (const c of (targetCases || [])) {
-        await processRecoveryOutcome(c.id, {
-          success: true,
+        await settleCaseFromPayment(c.id, {
           providerPaymentId: paymentEntity?.id || paymentId,
           amount
         });

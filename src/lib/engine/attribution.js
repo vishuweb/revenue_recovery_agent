@@ -67,7 +67,8 @@ export function classifyAttribution(caseData, actions) {
   }
 
   // Assisted recovery: other interventions executed before payment succeeded
-  const executedNonRetry = executedActions.filter(a => a.action_type !== 'retry');
+  // A retry that only sent a payment link is outreach, not a direct charge.
+  const executedNonRetry = executedActions.filter(a => a.action_type !== 'retry' || a.result === 'awaiting_payment');
   if (executedNonRetry.length > 0) {
     const actionTypes = [...new Set(executedNonRetry.map(a => a.action_type))].join(', ');
     return {

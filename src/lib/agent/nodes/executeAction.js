@@ -164,6 +164,13 @@ export async function executeAction(state) {
 
   const toolResult = await executeActionTool(actionId);
 
+  // With a real gateway, a retry only sends a payment link. Give the customer
+  // the same time to respond as any other outreach before looking again.
+  if (toolResult.awaitingPayment) {
+    await db.prepare('UPDATE recovery_actions SET scheduled_at = ? WHERE id = ?')
+      .run(new Date(Date.now() + Math.max(scheduledDelay, RECHECK_DELAY_MS)).toISOString(), actionId);
+  }
+
   return {
     caseId,
     actionId,

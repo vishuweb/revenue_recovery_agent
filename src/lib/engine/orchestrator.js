@@ -315,7 +315,13 @@ export async function executeRecoveryAction(actionId) {
       const payment = await db.prepare('SELECT * FROM payments WHERE id = ?').get(caseData.payment_id);
       result = await provider.retryPayment(payment?.id || caseData.payment_id, payment?.amount || caseData.amount_at_risk, caseData.customer_id, caseData);
       
-      if (result.success) {
+      if (result.success && result.awaitingPayment) {
+        // The provider asked the customer to pay. The case stays open until a
+        // verified payment event settles it.
+        await db.prepare('UPDATE recovery_actions SET status = ?, result = ?, result_details = ? WHERE id = ?')
+          .run('completed', 'awaiting_payment', JSON.stringify(result), action.id);
+        await logDecision(caseData.id, 'executed', { actionType: 'retry', result: 'awaiting_payment', paymentUrl: result.url || null });
+      } else if (result.success) {
         await db.prepare('UPDATE recovery_actions SET status = ?, result = ?, result_details = ? WHERE id = ?')
           .run('completed', 'success', JSON.stringify(result), action.id);
         
@@ -398,10 +404,10 @@ export async function executeRecoveryAction(actionId) {
     ).length;
 
     if (isRetryable && failureCount < 3) {
-      // Retry with backoff
       await db.prepare('UPDATE recovery_actions SET status = ?, result_details = ? WHERE id = ?')
         .run('failed', JSON.stringify({ error: err.message, retryable: true }), action.id);
       await logDecision(caseData.id, 'execution_failed', { actionType: action.action_type, error: err.message, retryable: true });
+      await scheduleRetryAfterError(caseData, action, failureCount);
     } else {
       // Move to dead-letter queue
       await db.prepare('UPDATE recovery_actions SET status = ?, result_details = ? WHERE id = ?')
@@ -413,6 +419,30 @@ export async function executeRecoveryAction(actionId) {
   }
 
   return { status: 'completed', result };
+}
+
+/**
+ * Queue the same action again after a temporary provider error, waiting twice
+ * as long each time. The failed row is kept, because its count decides when the
+ * action goes to the dead-letter queue. Agent cases are skipped: the graph
+ * decides their next step itself.
+ */
+async function scheduleRetryAfterError(caseData, action, failureCount) {
+  if (caseData.ai_reasoning?.startsWith('[Agent')) return;
+
+  const db = getDb();
+  // Starting at the policy's minimum retry interval keeps the guardrail from
+  // rejecting the new attempt. The extra second covers clock rounding.
+  const delay = POLICY.MIN_RETRY_INTERVAL_MS * 2 ** failureCount + 1000;
+  await db.prepare(`
+    INSERT INTO recovery_actions (
+      id, case_id, action_type, status, scheduled_at, requires_approval, approved_by, ai_reasoning, discount_percent, created_at
+    ) VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)
+  `).run(
+    uuidv4(), caseData.id, action.action_type, new Date(Date.now() + delay).toISOString(),
+    action.requires_approval, action.approved_by || null, action.ai_reasoning,
+    action.discount_percent || null, new Date().toISOString()
+  );
 }
 
 /**

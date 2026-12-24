@@ -19,7 +19,7 @@ const FLOW_STEPS = [
 ];
 
 const TOOLS = [
-  { icon: IconRefresh, name: 'retryPayment', desc: 'Retries the charge through the real payment provider (Razorpay or the simulator).' },
+  { icon: IconRefresh, name: 'retryPayment', desc: 'Asks for the payment again: a new Razorpay payment link, or a simulated charge without keys.' },
   { icon: IconCard, name: 'createPaymentLink', desc: 'Creates a hosted link for the customer to pay directly.' },
   { icon: IconMessage, name: 'sendRecoveryNotification', desc: 'Sends one bounded, pre-templated email / SMS / cart-reminder — no free-form content, no arbitrary recipients.' },
   { icon: IconUser, name: 'escalateCase', desc: 'Hands the case to a human for approval. Never moves money itself.' },

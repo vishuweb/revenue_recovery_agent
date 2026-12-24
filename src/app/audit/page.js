@@ -167,7 +167,7 @@ export default function AuditPage() {
             </div>
           ) : (
             <div style={{ padding: '48px 16px', textAlign: 'center', color: '#8e9ba9' }}>
-              Select an audit log entry on the left to inspect its complete immutable payload and actor signature.
+              Select an audit log entry on the left to inspect its complete payload and actor signature.
             </div>
           )}
         </div>

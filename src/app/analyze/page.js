@@ -70,7 +70,7 @@ export default function AnalyzePage() {
     { title: 'Action Candidate Formulation', desc: 'Synthesizing tailored interventions (retry delay, payment link, discount, escalation)...' },
     { title: 'Guardrails & Business Policy Verification', desc: 'Checking max attempts, margin protection, 10% discount cap, opt-outs...' },
     { title: 'Autonomous Execution & Settlement Simulation', desc: 'Simulating gateway retry pulses and self-serve link dispatch...' },
-    { title: 'Adaptive Affinity Calibration & Audit Logging', desc: 'Updating customer discount propensity and recording immutable audit entries...' }
+    { title: 'Adaptive Affinity Calibration & Audit Logging', desc: 'Updating customer discount propensity and recording audit entries...' }
   ];
 
   const fetchRunHistory = async () => {
@@ -825,7 +825,7 @@ cust_106,Swati Verma,swati@growthpulse.ai,GrowthPulse,starter,6200,upi,checkout_
               <div>
                 <span className="eyebrow">
                   <span className="eyebrow-dot" />
-                  Verified Recovery Yield
+                  Recovery Yield
                 </span>
                 <h2 style={{ fontSize: '22px', fontWeight: 800, margin: '4px 0 0 0', color: 'var(--text-primary)' }}>
                   {runResult.runName}

@@ -81,9 +81,6 @@ export function AppShell({ children }) {
                 <span className="status-dot" />
                 <span>Engine Online</span>
               </div>
-              <span className="font-mono" style={{ fontSize: '11px', color: '#5f6d7e' }}>
-                v2.4.0
-              </span>
             </div>
           </div>
         </aside>

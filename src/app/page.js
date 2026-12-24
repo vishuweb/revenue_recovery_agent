@@ -12,7 +12,6 @@ import {
   IconRupee,
   IconWarning,
   IconSuccess,
-  IconTrendUp,
   IconRefresh,
   IconSimulator,
   IconCases,
@@ -40,7 +39,6 @@ export default function DashboardPage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
-  const [timeframe, setTimeframe] = useState('week');
   const [segmentedView, setSegmentedView] = useState('telemetry');
   const [selectedCaseForAction, setSelectedCaseForAction] = useState(null);
   const [isActionModalOpen, setIsActionModalOpen] = useState(false);
@@ -246,36 +244,6 @@ export default function DashboardPage() {
               {formatCurrency(data.totalRevenue)}
             </div>
           </div>
-
-          {/* Timeframe selector: Day | Week | Month | Year | [📅] */}
-          <div className="timeframe-bar">
-            {['day', 'week', 'month', 'year'].map((t) => (
-              <span
-                key={t}
-                className={`timeframe-item ${timeframe === t ? 'active' : ''}`}
-                onClick={() => setTimeframe(t)}
-              >
-                {t.charAt(0).toUpperCase() + t.slice(1)}
-              </span>
-            ))}
-            <div
-              style={{
-                width: '28px',
-                height: '28px',
-                borderRadius: '6px',
-                background: '#28303d',
-                border: '1px solid #3B3E47',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#00FFF5',
-                cursor: 'pointer'
-              }}
-              title="Select custom date range"
-            >
-              <IconAnalytics size={14} />
-            </div>
-          </div>
         </div>
 
         {/* 30-Day Glowing Area Chart directly embedded in the hero card */}
@@ -296,14 +264,14 @@ export default function DashboardPage() {
         {/* Card 1: FEATURED VIBRANT TEAL CARD (matches the active "Taxi" card from image) */}
         <div className="card-featured-teal stat-card">
           <div className="stat-header">
-            <span className="stat-label">Net Recovered</span>
+            <span className="stat-label">Recovered</span>
             <div className="stat-icon-wrapper">
               <IconSuccess size={18} />
             </div>
           </div>
           <span className="stat-value">{formatCurrency(data.revenueRecovered)}</span>
           <div className="stat-footer">
-            <span style={{ fontWeight: 700 }}>Rescued from Churn</span>
+            <span>{data.statusBreakdown?.recovered || 0} cases recovered</span>
           </div>
         </div>
 
@@ -324,38 +292,30 @@ export default function DashboardPage() {
         {/* Card 3: Slate Card with Conversion Accent */}
         <div className="card stat-card">
           <div className="stat-header">
-            <span className="stat-label">Recovery Conversion</span>
+            <span className="stat-label">Recovery Rate</span>
             <div className="stat-icon-wrapper">
               <IconAnalytics size={16} />
             </div>
           </div>
-          <span className="stat-value" style={{ color: '#00FFF5' }}>{data.recoveryRate || 0}%</span>
+          <span className="stat-value" style={{ color: '#00FFF5' }}>{(data.recoveryRate || 0).toFixed(1)}%</span>
           <div className="stat-footer">
-            <span className="stat-trend-up">
-              <IconTrendUp size={14} />
-              <span>+28%</span>
-            </span>
-            <span>vs baseline dunning</span>
+            <span>of {formatCurrency(data.totalAtRisk)} at risk so far</span>
           </div>
         </div>
 
-        {/* Card 4: Slate Card with Net ROI */}
+        {/* Card 4: estimated recovery chance of open cases */}
         <div className="card stat-card">
           <div className="stat-header">
-            <span className="stat-label">Net Agent ROI</span>
+            <span className="stat-label">Average Chance</span>
             <div className="stat-icon-wrapper">
               <IconShield size={16} />
             </div>
           </div>
           <span className="stat-value" style={{ color: '#00FFF5' }}>
-            {formatCurrency((data.revenueRecovered || 0) - (data.interventionCost || 0))}
+            {((data.avgRecoveryProbability || 0) * 100).toFixed(1)}%
           </span>
           <div className="stat-footer">
-            <span className="stat-trend-up">
-              <IconTrendUp size={14} />
-              <span>Positive ROI</span>
-            </span>
-            <span>net profit</span>
+            <span>estimated for open cases</span>
           </div>
         </div>
       </div>

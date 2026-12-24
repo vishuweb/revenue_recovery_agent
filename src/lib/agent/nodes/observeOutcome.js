@@ -6,9 +6,10 @@ import { getDb } from '../../db/database.js';
  * the rest of the loop understands: RECOVERED, RETRYABLE, FAILED,
  * ESCALATE, STOPPED.
  *
- * One distinction lives inside RETRYABLE: `retry` is the only action with
- * a real, immediate financial signal (the gateway either charged the card
- * or it didn't) — a failed retry means "reconsider right now" and the
+ * One distinction lives inside RETRYABLE: `retry` is the only action that can
+ * give an immediate financial signal. The simulator charges or declines at
+ * once; Razorpay only creates a payment link (`awaitingPayment`), which pauses
+ * like any other outreach. With an immediate signal — a failed retry means "reconsider right now" and the
  * graph loops immediately. Every other action that "succeeds" (an email
  * was sent, a payment link was created, a discount was offered) only
  * means the outreach was dispatched — recovery is still pending the
@@ -36,7 +37,7 @@ export async function observeOutcome(state) {
     outcome = 'FAILED';
   } else if (execResult.success) {
     outcome = 'RETRYABLE';
-    awaitingRealWorldSignal = state.selected_action !== 'retry';
+    awaitingRealWorldSignal = state.selected_action !== 'retry' || Boolean(execResult.awaitingPayment);
   } else {
     const attemptsRemaining = (state.attempt_count || 0) + 1 < (state.max_attempts || 5);
     outcome = state.is_retryable && attemptsRemaining ? 'RETRYABLE' : 'FAILED';

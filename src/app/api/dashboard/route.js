@@ -9,13 +9,13 @@ export async function GET() {
     const totalRevenueRow = await db.prepare(`SELECT SUM(amount) as sum FROM payments WHERE status = 'success'`).get()
     const revenueAtRiskRow = await db.prepare(`SELECT SUM(amount_at_risk) as sum FROM recovery_cases WHERE status IN ('open', 'in_progress')`).get()
     const revenueRecoveredRow = await db.prepare(`SELECT SUM(recovered_amount) as sum FROM recovery_cases WHERE status = 'recovered'`).get()
-    const failedCasesAtRiskRow = await db.prepare(`SELECT SUM(amount_at_risk) as sum FROM recovery_cases WHERE status = 'failed'`).get()
+    const totalAtRiskRow = await db.prepare(`SELECT SUM(amount_at_risk) as sum FROM recovery_cases`).get()
     
     const revenueRecovered = revenueRecoveredRow?.sum || 0
-    const failedCasesAtRisk = failedCasesAtRiskRow?.sum || 0
-    const recoveryRate = revenueRecovered + failedCasesAtRisk > 0 
-      ? (revenueRecovered / (revenueRecovered + failedCasesAtRisk)) * 100 
-      : 0
+    // Share of all revenue ever at risk, open cases included, so unresolved
+    // cases cannot make the rate look better than it is.
+    const totalAtRisk = totalAtRiskRow?.sum || 0
+    const recoveryRate = totalAtRisk > 0 ? (revenueRecovered / totalAtRisk) * 100 : 0
 
     const customersAtRiskRow = await db.prepare(`SELECT COUNT(DISTINCT customer_id) as count FROM recovery_cases WHERE status IN ('open', 'in_progress')`).get()
     const activeCasesRow = await db.prepare(`SELECT COUNT(*) as count FROM recovery_cases WHERE status IN ('open', 'in_progress')`).get()
@@ -131,6 +131,7 @@ export async function GET() {
       revenueAtRisk: revenueAtRiskRow?.sum || 0,
       revenueRecovered,
       recoveryRate,
+      totalAtRisk,
       customersAtRisk: customersAtRiskRow?.count || 0,
       activeCases: activeCasesRow?.count || 0,
       totalFailedPayments: totalFailedPaymentsRow?.count || 0,

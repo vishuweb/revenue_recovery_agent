@@ -221,7 +221,10 @@ export async function resumeRecoveryAgent(threadId) {
  */
 export async function processPendingAgentResumptions(opts = {}) {
   const db = getDb();
-  const scheduleClause = opts.force ? '' : 'AND ra.scheduled_at <= datetime(\'now\')';
+  // Compare ISO strings with an ISO string. SQLite's datetime('now') uses a
+  // space instead of 'T', so a text comparison would hide every case due today.
+  const scheduleClause = opts.force ? '' : 'AND ra.scheduled_at <= ?';
+  const scheduleParams = opts.force ? [] : [new Date().toISOString()];
 
   const dueCases = await db.prepare(`
     SELECT rc.id as case_id, rc.payment_id
@@ -235,7 +238,7 @@ export async function processPendingAgentResumptions(opts = {}) {
           ${scheduleClause}
           AND (ra.requires_approval = 0 OR ra.approved_by IS NOT NULL)
       )
-  `).all();
+  `).all(...scheduleParams);
 
   const results = [];
   for (const row of dueCases) {

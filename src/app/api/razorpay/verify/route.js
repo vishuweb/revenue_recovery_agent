@@ -1,120 +1,107 @@
 import { NextResponse } from 'next/server.js';
-import { RazorpayProvider } from '../../../../lib/providers/razorpay.js';
+import { RazorpayProvider, getRazorpayProvider } from '../../../../lib/providers/razorpay.js';
 import { getDb, auditLog } from '../../../../lib/db/database.js';
-import { processRecoveryOutcome } from '../../../../lib/engine/orchestrator.js';
+import { settleCaseFromPayment } from '../../../../lib/engine/settlement.js';
 
+const fail = (status, error) => NextResponse.json({ error }, { status });
+
+/**
+ * Confirm a Razorpay Checkout payment and, when it belongs to a recovery case,
+ * settle that case.
+ *
+ * With Razorpay keys set, the browser is never trusted: the signature must be
+ * valid, and the order is fetched from Razorpay to learn which case it was
+ * created for and for how much. Without keys the app has no gateway, so the
+ * payment is simulated and marked as such.
+ */
 export async function POST(request) {
   try {
-    const body = await request.json();
     const {
-      razorpay_order_id,
-      razorpay_payment_id,
-      razorpay_signature,
+      razorpay_order_id: orderId,
+      razorpay_payment_id: paymentId,
+      razorpay_signature: signature,
       caseId,
-      customerId,
-      amount
-    } = body;
+    } = await request.json();
 
-    if (!razorpay_payment_id || !razorpay_order_id || !razorpay_signature) {
-      return NextResponse.json({ error: 'razorpay_order_id, razorpay_payment_id, and razorpay_signature are required' }, { status: 400 });
+    if (!paymentId || !orderId || !signature) {
+      return fail(400, 'razorpay_order_id, razorpay_payment_id, and razorpay_signature are required');
     }
 
-    const keySecret = process.env.RAZORPAY_KEY_SECRET;
-    const isSimulated = !keySecret || razorpay_signature === 'sim_sig' || razorpay_payment_id?.startsWith('pay_sim_');
+    const provider = getRazorpayProvider();
+    const simulated = !process.env.RAZORPAY_KEY_SECRET;
 
-    if (!isSimulated) {
-      const isValid = RazorpayProvider.verifyPaymentSignature({
-        razorpay_order_id,
-        razorpay_payment_id,
-        razorpay_signature
-      }, keySecret);
-
-      if (!isValid) {
-        await auditLog({
-          entityType: 'payment',
-          entityId: razorpay_payment_id,
-          eventType: 'razorpay_signature_verification_failed',
-          actor: 'razorpay',
-          description: 'Client checkout signature verification failed',
-          details: { razorpay_order_id, razorpay_payment_id }
-        });
-        return NextResponse.json({ error: 'Invalid payment signature' }, { status: 400 });
-      }
+    if (!simulated && !RazorpayProvider.verifyPaymentSignature({
+      razorpay_order_id: orderId,
+      razorpay_payment_id: paymentId,
+      razorpay_signature: signature,
+    }, process.env.RAZORPAY_KEY_SECRET)) {
+      await auditLog({
+        entityType: 'payment',
+        entityId: paymentId,
+        eventType: 'razorpay_signature_verification_failed',
+        actor: 'razorpay',
+        description: 'Client checkout signature verification failed',
+        details: { razorpay_order_id: orderId, razorpay_payment_id: paymentId },
+      });
+      return fail(400, 'Invalid payment signature');
     }
 
-    const db = getDb();
-    const caseRecord = caseId ? await db.prepare('SELECT * FROM recovery_cases WHERE id = ?').get(caseId) : null;
-    if (caseId && !caseRecord) return NextResponse.json({ error: 'Case not found' }, { status: 404 });
-    const effectiveCustomerId = caseRecord?.customer_id || customerId;
-
-    // In simulated sandbox mode, skip strict customer/amount validation
-    const effectiveAmount = amount ?? caseRecord?.amount_at_risk ?? 0;
-
-    if (!isSimulated) {
-      if (!effectiveCustomerId) return NextResponse.json({ error: 'customerId or caseId is required' }, { status: 400 });
-      const customer = await db.prepare('SELECT id FROM customers WHERE id = ?').get(effectiveCustomerId);
-      if (!customer) return NextResponse.json({ error: 'Customer not found' }, { status: 404 });
-      if (!Number.isSafeInteger(effectiveAmount) || effectiveAmount <= 0 || (amount != null && caseRecord && amount !== caseRecord.amount_at_risk)) {
-        return NextResponse.json({ error: 'A valid amount matching the recovery case is required' }, { status: 400 });
-      }
-    }
-
-    // Record or update payment record (only if we have a valid customer context)
-    if (effectiveCustomerId) {
-      await db.prepare(`
-        INSERT INTO payments (
-          id, customer_id, amount, status, method, provider_payment_id, attempted_at, created_at
-        ) VALUES (?, ?, ?, 'success', 'card', ?, datetime('now'), datetime('now'))
-        ON CONFLICT(id) DO UPDATE SET 
-          status = 'success',
-          provider_payment_id = excluded.provider_payment_id,
-          attempted_at = excluded.attempted_at
-      `).run(
-        razorpay_payment_id,
-        effectiveCustomerId,
-        effectiveAmount,
-        razorpay_payment_id
-      );
-    } else if (isSimulated) {
-      // Pure sandbox with no customer context — return early with simulated success
+    // A checkout without a case is the simulator page's test payment.
+    if (!caseId) {
       return NextResponse.json({
         success: true,
-        simulated: true,
-        message: 'Simulated sandbox payment accepted (no DB write — no customer context)',
-        paymentId: razorpay_payment_id,
-        orderId: razorpay_order_id
+        simulated,
+        message: 'Payment verified. It is not linked to a recovery case, so nothing was settled.',
+        paymentId,
+        orderId,
       });
     }
 
-    // If linked to a recovery case, resolve it
-    if (caseId) {
-      if (caseRecord && caseRecord.status !== 'recovered') {
-        await processRecoveryOutcome(caseId, {
-          success: true,
-          providerPaymentId: razorpay_payment_id,
-          amount: effectiveAmount
-        });
-      }
+    const db = getDb();
+    const caseRecord = await db.prepare('SELECT * FROM recovery_cases WHERE id = ?').get(caseId);
+    if (!caseRecord) return fail(404, 'Case not found');
+
+    let amount = caseRecord.amount_at_risk;
+    if (!simulated) {
+      const order = await provider.getOrder(orderId);
+      if (order.notes.case_id !== caseId) return fail(400, 'This order belongs to a different case');
+      amount = order.amount;
     }
+
+    await db.prepare(`
+      INSERT INTO payments (
+        id, customer_id, amount, status, method, provider_payment_id, attempted_at, created_at
+      ) VALUES (?, ?, ?, 'success', 'card', ?, datetime('now'), datetime('now'))
+      ON CONFLICT(id) DO UPDATE SET
+        status = 'success',
+        provider_payment_id = excluded.provider_payment_id,
+        attempted_at = excluded.attempted_at
+    `).run(paymentId, caseRecord.customer_id, amount, paymentId);
+
+    const settlement = await settleCaseFromPayment(caseId, { amount, providerPaymentId: paymentId });
 
     await auditLog({
       entityType: 'payment',
-      entityId: razorpay_payment_id,
+      entityId: paymentId,
       eventType: 'razorpay_payment_verified',
-      actor: 'system',
-      description: `Razorpay payment verified for order ${razorpay_order_id || 'direct'}`,
-      details: { caseId, customerId, razorpay_order_id, razorpay_payment_id },
-      amount: effectiveAmount
+      actor: simulated ? 'simulator' : 'razorpay',
+      description: `${simulated ? '[SIMULATED] ' : ''}Payment verified: ₹${(amount / 100).toFixed(0)}`,
+      details: { razorpay_order_id: orderId, razorpay_payment_id: paymentId, caseId, simulated, ...settlement },
+      amount,
     });
 
+    const updatedCase = await db.prepare('SELECT * FROM recovery_cases WHERE id = ?').get(caseId);
     return NextResponse.json({
       success: true,
-      message: 'Razorpay payment verified successfully',
-      paymentId: razorpay_payment_id,
-      caseId
+      simulated,
+      message: 'Payment verified',
+      paymentId,
+      orderId,
+      settlement,
+      case: updatedCase,
     });
   } catch (error) {
-    console.error('Razorpay Verification Error:', error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error('Razorpay Payment Verification Error:', error);
+    return fail(500, error.message);
   }
 }

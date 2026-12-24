@@ -6,13 +6,22 @@ import { v4 as uuidv4 } from 'uuid';
 export async function POST(request) {
   try {
     const body = await request.json();
-    const { amount, currency = 'INR', customerId, caseId, description } = body;
-
-    if (!amount || amount <= 0) {
-      return NextResponse.json({ error: 'Valid amount is required' }, { status: 400 });
-    }
+    const { currency = 'INR', caseId, description } = body;
+    let { amount, customerId } = body;
 
     const db = getDb();
+    // For a recovery case, the amount and customer come from the case itself.
+    if (caseId) {
+      const caseRecord = await db.prepare('SELECT customer_id, amount_at_risk FROM recovery_cases WHERE id = ?').get(caseId);
+      if (!caseRecord) return NextResponse.json({ error: 'Case not found' }, { status: 404 });
+      amount = caseRecord.amount_at_risk;
+      customerId = caseRecord.customer_id;
+    }
+
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      return NextResponse.json({ error: 'amount must be a positive whole number of paise' }, { status: 400 });
+    }
+
     let customer = null;
     if (customerId) {
       customer = await db.prepare('SELECT * FROM customers WHERE id = ?').get(customerId);

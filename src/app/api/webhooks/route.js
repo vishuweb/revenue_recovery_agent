@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server.js';
 import { getDb, auditLog } from '../../../lib/db/database.js';
-import { processFailedPayment, processRecoveryOutcome } from '../../../lib/engine/orchestrator.js';
+import { processFailedPayment } from '../../../lib/engine/orchestrator.js';
+import { settleCaseFromPayment } from '../../../lib/engine/settlement.js';
 import { RazorpayProvider } from '../../../lib/providers/razorpay.js';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -28,35 +29,27 @@ export async function POST(request) {
     const signature = request.headers.get('x-razorpay-signature');
     const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
 
-    if (webhookSecret) {
-      if (!signature) {
-        logWebhookDiagnostic({ operation: 'verify_signature', status: 'failed_missing_signature' });
-        await auditLog({
-          entityType: 'webhook',
-          entityId: 'security',
-          eventType: 'webhook_signature_missing',
-          actor: 'system',
-          description: 'Webhook signature header missing with secret configured',
-          details: { warning: 'Missing x-razorpay-signature header' }
-        });
-        return NextResponse.json({ error: 'Missing webhook signature' }, { status: 400 });
-      }
-
-      const isValid = RazorpayProvider.verifyWebhookSignature(rawBody, signature, webhookSecret);
-      if (!isValid) {
-        logWebhookDiagnostic({ operation: 'verify_signature', status: 'failed_invalid_signature' });
-        await auditLog({
-          entityType: 'webhook',
-          entityId: 'security',
-          eventType: 'webhook_signature_failed',
-          actor: 'system',
-          description: 'Webhook HMAC SHA256 signature verification failed',
-          details: { error: 'Invalid x-razorpay-signature' }
-        });
-        return NextResponse.json({ error: 'Invalid webhook signature' }, { status: 400 });
-      }
-      logWebhookDiagnostic({ operation: 'verify_signature', status: 'success' });
+    // Fail closed: without the secret there is no way to tell a real event from
+    // a forged one. Local testing uses /api/webhooks/simulate instead.
+    if (!webhookSecret) {
+      logWebhookDiagnostic({ operation: 'verify_signature', status: 'failed_secret_not_configured' });
+      return NextResponse.json({ error: 'RAZORPAY_WEBHOOK_SECRET is not configured' }, { status: 503 });
     }
+
+    if (!signature || !RazorpayProvider.verifyWebhookSignature(rawBody, signature, webhookSecret)) {
+      const reason = signature ? 'invalid' : 'missing';
+      logWebhookDiagnostic({ operation: 'verify_signature', status: `failed_${reason}_signature` });
+      await auditLog({
+        entityType: 'webhook',
+        entityId: 'security',
+        eventType: signature ? 'webhook_signature_failed' : 'webhook_signature_missing',
+        actor: 'system',
+        description: `Webhook rejected: x-razorpay-signature is ${reason}`,
+        details: {}
+      });
+      return NextResponse.json({ error: `Webhook signature is ${reason}` }, { status: 400 });
+    }
+    logWebhookDiagnostic({ operation: 'verify_signature', status: 'success' });
 
     let data;
     try {
@@ -305,8 +298,7 @@ export async function POST(request) {
       }
 
       for (const c of (targetCases || [])) {
-        await processRecoveryOutcome(c.id, {
-          success: true,
+        const settlement = await settleCaseFromPayment(c.id, {
           providerPaymentId: paymentEntity?.id || paymentId,
           amount
         });
@@ -315,7 +307,7 @@ export async function POST(request) {
           caseId: c.id,
           event,
           operation: 'settle_recovery_case',
-          status: 'recovered',
+          status: settlement.recovered ? 'recovered' : settlement.reason,
           details: { paymentId, amount }
         });
       }
@@ -329,7 +321,7 @@ export async function POST(request) {
         entityId: paymentId || 'captured_payment',
         eventType: 'payment_success_webhook',
         actor: 'razorpay',
-        description: `Razorpay payment recovered: ₹${(amount / 100).toFixed(0)}`,
+        description: `Razorpay payment received: ₹${(amount / 100).toFixed(0)}`,
         details: { event, amount, customerId, resolvedCases: (targetCases || []).map(c => c.id) },
         amount
       });
